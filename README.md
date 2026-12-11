@@ -14,7 +14,7 @@ Open http://localhost:8000 (API docs: http://localhost:8000/docs)
 ## Try the offline mode
 1. Log in, then turn off Wi-Fi (or DevTools > Network > Offline).
 2. Add patients, visits, tasks, stock. The "waiting to sync" counter goes up.
-3. Go back online. Data syncs automatically. Open the app in a second browser as the other user to see it arrive.
+3. Go back online. Data syncs automatically. Open the app in a second browser as the other user to see it arriv.
 
 ## How sync works
 - Every record has a client-made UUID, so re-sending never creates duplicates.
