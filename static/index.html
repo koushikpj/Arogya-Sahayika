@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Arogya Sahayika</title>
+<style>
+:root{--blue:#0b5cab;--green:#1b8a5a;--bg:#f4f8fb;--card:#fff;--ink:#16212b;--mute:#5b6b79;--red:#c0392b;--line:#d5e0ea}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1a24;--card:#17252f;--ink:#e8f0f6;--mute:#9db0bf;--line:#2a3d4b;--blue:#5aa8ee;--green:#4fc08d}}
+*{box-sizing:border-box}
+body{margin:0;font:18px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 16px;background:var(--blue);color:#fff}
+header b{font-size:20px;flex:1}
+.pill{padding:4px 10px;border-radius:99px;background:rgba(255,255,255,.2);font-size:15px}
+button{font:inherit;padding:12px 16px;border:0;border-radius:10px;background:var(--green);color:#fff;cursor:pointer;min-height:48px}
+button.alt{background:var(--blue)} button.del{background:var(--red);padding:6px 10px;min-height:0;font-size:15px}
+header button{background:#fff;color:var(--blue)}
+:focus-visible{outline:3px solid #f5b400;outline-offset:2px}
+nav{display:flex;overflow-x:auto;background:var(--card);border-bottom:1px solid var(--line)}
+nav button{background:none;color:var(--mute);border-radius:0;border-bottom:4px solid transparent}
+nav button.on{color:var(--blue);border-color:var(--green);font-weight:700}
+main,#login{max-width:760px;margin:0 auto;padding:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+.stat b{display:block;font-size:34px;color:var(--blue)} .stat.warn b{color:var(--red)}
+label{display:block;margin:10px 0 4px;color:var(--mute);font-size:16px}
+input,select,textarea{width:100%;font:inherit;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.row{display:flex;gap:10px} .row>*{flex:1}
+.tag{display:inline-block;padding:2px 10px;border-radius:99px;font-size:14px;background:var(--line)}
+.tag.high{background:var(--red);color:#fff} .tag.ok{background:var(--green);color:#fff}
+.item{display:flex;justify-content:space-between;gap:8px;align-items:center;border-top:1px solid var(--line);padding:10px 0}
+.item:first-child{border:0} small{color:var(--mute)}
+</style>
+</head>
+<body>
+<header>
+  <b>Arogya Sahayika</b>
+  <span class="pill" id="net"></span><span class="pill" id="pend"></span>
+  <button onclick="sync()">Sync now</button>
+</header>
+
+<div id="login">
+  <div class="card">
+    <h2>Log in</h2>
+    <label for="ph">Phone number</label><input id="ph" inputmode="numeric" value="9999999999">
+    <label for="otp">Password</label><input id="otp" inputmode="numeric" value="1234">
+
+    <button onclick="login()">Log in</button> <span id="lerr" style="color:var(--red)"></span>
+  </div>
+</div>
+
+<div id="app" hidden>
+  <nav id="tabs"></nav>
+  <main id="view"></main>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const uid=()=>crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2);
+const num=v=>v===''||v==null?null:+v;
+const ENT=['patients','visits','tasks','inventory'];
+let S=JSON.parse(localStorage.S||'{"patients":{},"visits":{},"tasks":{},"inventory":{}}');
+let Q=JSON.parse(localStorage.Q||'[]'), token=localStorage.T||'', who=JSON.parse(localStorage.W||'{}');
+let last=+localStorage.L||0, tab='Dashboard';
+const persist=()=>{localStorage.S=JSON.stringify(S);localStorage.Q=JSON.stringify(Q)};
+const list=e=>Object.values(S[e]).sort((a,b)=>b.updated_at-a.updated_at);
+
+function risk(d){ // same rules as the server
+  if(!d.pregnant)return'none';
+  if((d.age!=null&&(d.age<18||d.age>35))||d.bp_sys>=140||d.bp_dia>=90||(d.hb!=null&&d.hb<7))return'high';
+  return'normal';
+}
+function save(entity,data,id=uid(),deleted=0){
+  const ts=Date.now()/1000;
+  if(entity==='patients')data.risk=risk(data);
+  if(deleted)delete S[entity][id]; else S[entity][id]={id,...data,updated_at:ts};
+  Q.push({entity,id,data,updated_at:ts,deleted});
+  persist();render();sync();
+}
+async function api(path,method='GET',body){
+  const r=await fetch(path,{method,headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:body&&JSON.stringify(body)});
+  if(r.status===401){logout();throw 0}
+  return r;
+}
+async function sync(){
+  if(!navigator.onLine||!token)return;
+  try{
+    const n=Q.length;
+    if(n){const r=await api('/api/sync/push','POST',Q.slice(0,n));if(r.ok){Q=Q.slice(n);persist()}}
+    const r=await api('/api/sync/pull?since='+last);
+    if(r.ok){
+      const j=await r.json();
+      for(const e of ENT)for(const row of j.changes[e]){
+        const cur=S[e][row.id];
+        if(!cur||cur.updated_at<=row.updated_at) row.deleted?delete S[e][row.id]:S[e][row.id]=row;
+      }
+      last=j.server_time;localStorage.L=last;persist();
+    }
+  }catch(e){}
+  render();
+}
+async function login(){
+  try{
+    const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:$('ph').value,otp:$('otp').value})});
+    if(!r.ok){$('lerr').textContent='Wrong phone number or OTP';return}
+    const j=await r.json();token=j.token;who=j;localStorage.T=token;localStorage.W=JSON.stringify(j);
+    S={patients:{},visits:{},tasks:{},inventory:{}};Q=[];last=0;localStorage.L=0;persist();show();sync();
+  }catch(e){$('lerr').textContent='No internet. You must be online for the first login.'}
+}
+function logout(){token='';localStorage.clear();location.reload()}
+const gps=()=>new Promise(res=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>res([p.coords.latitude,p.coords.longitude]),()=>res([null,null]),{timeout:5000}):res([null,null]));
+
+const TABS=['Dashboard','Patients','Visit','Tasks','Stock'];
+function show(){
+  $('login').hidden=!!token;$('app').hidden=!token;
+  $('tabs').innerHTML=TABS.map(t=>`<button class="${t===tab?'on':''}" onclick="tab='${t}';render()">${t}</button>`).join('')+
+    `<button onclick="logout()">Log out (${esc(who.name)})</button>`;
+  render();
+}
+const today=()=>new Date().toISOString().slice(0,10);
+const daysTo=d=>d?Math.ceil((new Date(d)-new Date())/864e5):999;
+
+function render(){
+  $('net').textContent=navigator.onLine?'Online':'Offline';
+  $('pend').textContent=Q.length+' waiting to sync';
+  if(!token)return;
+  $('tabs').querySelectorAll('button').forEach((b,i)=>b.classList.toggle('on',TABS[i]===tab));
+  const P=list('patients'),V=list('visits'),T=list('tasks'),I=list('inventory'),v=$('view');
+  if(tab==='Dashboard'){
+    const low=I.filter(i=>i.stock<20||daysTo(i.expiry)<=30).length;
+    const st=[['Patients',P.length],['Pregnant women',P.filter(p=>p.pregnant).length],['High-risk pregnancies',P.filter(p=>p.risk==='high').length,1],
+      ['Children under 5',P.filter(p=>p.age<5).length],['Visits today',V.filter(x=>(x.visited_at||'').startsWith(today())).length],
+      ['Open tasks',T.filter(t=>t.status!=='done').length],['Medicine alerts',low,low>0]];
+    v.innerHTML=`<div class="grid">${st.map(s=>`<div class="card stat ${s[2]&&s[1]?'warn':''}"><b>${s[1]}</b>${s[0]}</div>`).join('')}</div>`+
+      (who.role==='SUPERVISOR'?`<button class="alt" onclick="csv()">Download patient CSV</button>`:'')+
+      `<div class="card"><h3>High-risk pregnancies</h3>${P.filter(p=>p.risk==='high').map(p=>`<div class="item"><span>${esc(p.name)} <small>${esc(p.village)}</small></span><span class="tag high">High risk</span></div>`).join('')||'<small>None right now.</small>'}</div>`;
+  }
+  if(tab==='Patients'){
+    v.innerHTML=`<div class="card"><h3>Add patient</h3>
+      <label>Name</label><input id="n">
+      <div class="row"><div><label>Age</label><input id="a" type="number" inputmode="numeric"></div>
+      <div><label>Gender</label><select id="g"><option>Female</option><option>Male</option></select></div></div>
+      <div class="row"><div><label>Village</label><input id="vl"></div><div><label>Phone</label><input id="pn" inputmode="numeric"></div></div>
+      <label><input id="pr" type="checkbox" style="width:auto"> Pregnant</label>
+      <label>Expected delivery date</label><input id="edd" type="date">
+      <p><button onclick="addPatient()">Save patient</button></p></div>
+      <div class="card">${P.map(p=>`<div class="item"><span><b>${esc(p.name)}</b>, ${esc(p.age)} <small>${esc(p.village)} ${esc(p.phone)}</small></span>
+      <span>${p.pregnant?`<span class="tag ${p.risk==='high'?'high':'ok'}">${p.risk==='high'?'High risk':'Pregnant'}</span> `:''}<button class="del" onclick="delP('${p.id}')">Delete</button></span></div>`).join('')||'<small>No patients yet. Add the first one above.</small>'}</div>`;
+  }
+  if(tab==='Visit'){
+    v.innerHTML=`<div class="card"><h3>Record home visit</h3>
+      <label>Patient</label><select id="vp">${P.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>
+      <div class="row"><div><label>BP top</label><input id="bs" type="number"></div><div><label>BP bottom</label><input id="bd" type="number"></div><div><label>Hb (g/dL)</label><input id="hb" type="number" step="0.1"></div></div>
+      <label>Notes</label><textarea id="nt" rows="3"></textarea>
+      <p><button onclick="addVisit()">Save visit (adds GPS)</button></p></div>
+      <div class="card"><h3>Recent visits</h3>${V.slice(0,15).map(x=>`<div class="item"><span>${esc(S.patients[x.patient_id]?.name||'Unknown')} <small>${esc(x.notes)}</small></span><small>${esc((x.visited_at||'').slice(0,10))}</small></div>`).join('')||'<small>No visits yet.</small>'}</div>`;
+  }
+  if(tab==='Tasks'){
+    v.innerHTML=`<div class="card"><h3>Add task</h3><label>What to do</label><input id="tt" placeholder="Visit mother, follow up child...">
+      <label>Due date</label><input id="td" type="date" value="${today()}"><p><button onclick="addTask()">Add task</button></p></div>
+      <div class="card">${T.map(t=>`<div class="item"><span>${t.status==='done'?'✔ ':''}${esc(t.title)} <small>${esc(t.due_date)}</small></span>${t.status==='done'?'':`<button onclick="doneTask('${t.id}')">Done</button>`}</div>`).join('')||'<small>No tasks. Add one above.</small>'}</div>`;
+  }
+  if(tab==='Stock'){
+    v.innerHTML=`<div class="card"><h3>Add medicine</h3><label>Medicine</label><input id="mn">
+      <div class="row"><div><label>Stock</label><input id="ms" type="number"></div><div><label>Expiry</label><input id="me" type="date"></div></div>
+      <p><button onclick="addMed()">Save medicine</button></p></div>
+      <div class="card">${I.map(i=>{const lo=i.stock<20,ex=daysTo(i.expiry)<=30;return`<div class="item"><span>${esc(i.medicine)} <small>Expires ${esc(i.expiry)}</small></span>
+      <span>${lo?'<span class="tag high">Low</span> ':''}${ex?'<span class="tag high">Expiring</span> ':''}<button class="alt" onclick="use('${i.id}')">${i.stock} left (−1)</button></span></div>`}).join('')||'<small>No medicines yet.</small>'}</div>`;
+  }
+}
+const g=id=>$(id).value;
+function addPatient(){
+  if(!g('n').trim()){alert('Enter a name');return}
+  save('patients',{name:g('n').trim(),age:num(g('a')),gender:g('g'),village:g('vl'),phone:g('pn'),pregnant:$('pr').checked?1:0,edd:g('edd')});
+}
+const delP=id=>confirm('Delete this patient?')&&save('patients',S.patients[id],id,1);
+async function addVisit(){
+  const pid=g('vp');if(!pid){alert('Add a patient first');return}
+  const [lat,lng]=await gps();
+  save('visits',{patient_id:pid,notes:g('nt'),bp_sys:num(g('bs')),bp_dia:num(g('bd')),hb:num(g('hb')),lat,lng,visited_at:new Date().toISOString(),worker:who.name});
+  const p={...S.patients[pid]};delete p.id;delete p.updated_at;
+  ['bp_sys','bp_dia','hb'].forEach(k=>{const x=num(g({bp_sys:'bs',bp_dia:'bd',hb:'hb'}[k]));if(x!=null)p[k]=x});
+  save('patients',p,pid);tab='Dashboard';render();
+}
+const addTask=()=>g('tt').trim()&&save('tasks',{title:g('tt').trim(),status:'open',due_date:g('td')});
+const doneTask=id=>{const t={...S.tasks[id],status:'done'};save('tasks',t,id)};
+const addMed=()=>g('mn').trim()&&save('inventory',{medicine:g('mn').trim(),stock:num(g('ms'))||0,expiry:g('me')});
+const use=id=>{const i=S.inventory[id];if(i.stock>0)save('inventory',{...i,stock:i.stock-1},id)};
+async function csv(){
+  const r=await api('/api/export/patients.csv');if(!r.ok){alert('Go online to download');return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='patients.csv';a.click();
+}
+addEventListener('online',()=>{render();sync()});addEventListener('offline',render);
+setInterval(sync,30000);
+token?show():render();if(token)sync();
+</script>
+</body>
+</html>
