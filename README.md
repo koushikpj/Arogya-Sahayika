@@ -24,4 +24,4 @@ Open http://localhost:8000 (API docs: http://localhost:8000/docs)
 
 ## Included / not included
 Included: OTP+JWT login, roles, patients, pregnancy risk rules, visits with GPS and vitals, tasks, medicine stock with alerts, dashboard, CSV export.
-Not included (next steps): real SMS OTP, Flutter app, Postgres, vaccination schedule, camps, charts/maps, push notifications, AI chat, multilingual UI, encryption at rest.
+Not included (next steps): real SMS OTP, Flutter app, Postgres, vaccination schedule, camps, charts/maps, push notifications, AI chat, multilingual UI, encryption at .
