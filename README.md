@@ -1,11 +1,11 @@
-# Arogya Sahayika (simple version)
+# Arogya Sahayika 
 
 Offline-first ASHA worker app. FastAPI + SQLite backend, single-page web app that saves to the browser and syncs when online.
 
 ## Run
     pip install -r requirements.txt
     uvicorn main:app --reload
-Open http://localhost:8000 (API docs: http://localhost:8000/docs)
+Open http://localhost:8000 
 
 ## Demo logins (OTP is always 1234)
 - ASHA worker: 9999999999
